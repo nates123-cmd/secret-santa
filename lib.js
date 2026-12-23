@@ -51,6 +51,12 @@ export const api = {
     rpc('santa_add_idea', { p_code: code, p_member: member, p_token: token, p_about: about, p_body: body }),
   deleteIdea: (code, member, token, id) =>
     rpc('santa_delete_idea', { p_code: code, p_member: member, p_token: token, p_id: id }),
+  // marks about yourself are never returned by the server
+  bought: (code, member, token) => rpc('santa_bought_for', { p_code: code, p_member: member, p_token: token }),
+  markBought: (code, member, token, about, item, undo) =>
+    rpc('santa_mark_bought', { p_code: code, p_member: member, p_token: token, p_about: about, p_item: item, p_undo: undo }),
+  unmarkBought: (code, member, token, about, undo) =>
+    rpc('santa_unmark_bought', { p_code: code, p_member: member, p_token: token, p_about: about, p_undo: undo }),
   draw: (code, assignments, revealCt, revealRound) =>
     rpc('santa_draw', { p_code: code, p_assignments: assignments, p_reveal_ct: revealCt, p_reveal_round: revealRound }),
   // open groups: nothing sealed, the server hands each person their own match and the host sees all

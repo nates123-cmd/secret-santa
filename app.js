@@ -1,4 +1,4 @@
-import * as L from './lib.js?v=5'
+import * as L from './lib.js?v=6'
 
 const $app = document.getElementById('app')
 const LAST = 'santa:last'
@@ -45,6 +45,11 @@ function loadMe() {
 }
 function saveMe(v) { saveKey(v.memberId, v.priv); try { localStorage.setItem(KEY, JSON.stringify(v)) } catch {} }
 function forgetMe() { try { localStorage.removeItem(KEY) } catch {} }
+// Undo secrets for gifts marked bought on this phone. The server doesn't know who marked what.
+const itemKey = (about, s) => `${about}|${String(s).trim().replace(/\s+/g, ' ').toLowerCase()}`
+const undoStore = () => `${KEY}:bought:${me.memberId}`
+function loadUndo() { try { return JSON.parse(localStorage.getItem(undoStore())) || {} } catch { return {} } }
+function saveUndo(v) { try { localStorage.setItem(undoStore(), JSON.stringify(v)) } catch {} }
 const normEmail = (s) => String(s || '').trim().toLowerCase()
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const friendly = (msg) => ({
@@ -58,6 +63,7 @@ let group = null
 let me = loadMe()
 let photo = null
 let ideas = []
+let bought = null // [{about, item}], never about yourself; null = couldn't load
 let revealTimer = null
 // Open groups have a host who isn't playing and can see every match; nothing is sealed to a phone.
 const isOpen = () => group?.mode === 'open'
@@ -210,6 +216,30 @@ async function home() {
   }
   const them = match && group.members.find((m) => m.id === match.to)
   try { ideas = await L.api.ideas(code, me.memberId, me.token) } catch { ideas = [] }
+  try { bought = await L.api.bought(code, me.memberId, me.token) } catch { bought = null }
+  const boughtKeys = new Set((bought || []).map((b) => itemKey(b.about, b.item)))
+  const undo = loadUndo()
+  // Someone else's list: every item gets a "Mark bought" button, or shows that it's taken.
+  const buyList = (text, about) => {
+    if (!bought || about === me.memberId) return rich(text)
+    return `<ul class="buys">${splitItems(text).map((t) => {
+      const k = itemKey(about, t), done = boughtKeys.has(k)
+      const attrs = `data-about="${about}" data-item="${esc(t)}"`
+      const action = !done ? `<button class="buy" ${attrs}>Mark bought</button>`
+        : `<span class="taken">Bought${undo[k] ? ` by you <button class="link unbuy" ${attrs}>Undo</button>` : ''}</span>`
+      return `<li class="${done ? 'done' : ''}"><span class="what">${linkify(t)}</span>${action}</li>`
+    }).join('')}</ul>`
+  }
+  // Marked bought, then edited off the wishlist or removed from the ideas: still worth knowing.
+  const goneList = (m) => {
+    const texts = [m.wishlist, ...ideas.filter((i) => i.about === m.id).map((i) => i.body)]
+    const live = new Set(texts.flatMap(splitItems).map((t) => itemKey(m.id, t)))
+    const gone = (bought || []).filter((b) => b.about === m.id && !live.has(itemKey(m.id, b.item)))
+    return gone.length ? `<p class="eyebrow gap">Bought, no longer on the list</p>${gone.map((b) => buyList(b.item, m.id)).join('')}` : ''
+  }
+  const boughtNote = (m) => bought
+    ? `<p class="muted small">Buying something? Mark it so nobody else gets it too. ${esc(m.name)} can't see these marks, and they don't say who bought it.</p>`
+    : `<p class="error">Couldn't check what's already been bought. Reload to try again.</p>`
   const PICK = `${KEY}:pick:${me.memberId}`
   let pick = null
   try { pick = localStorage.getItem(PICK) } catch {}
@@ -217,7 +247,7 @@ async function home() {
   const picked = group.members.find((m) => m.id === pick)
   const ideaList = (about) => {
     const list = ideas.filter((i) => i.about === about)
-    return list.length ? `<ul class="ideas">${list.map((i) => `<li><div class="idea-body">${rich(i.body)}</div>${i.mine ? `<button class="link del-idea" data-id="${i.id}">Remove</button>` : ''}</li>`).join('')}</ul>` : ''
+    return list.length ? `<ul class="ideas">${list.map((i) => `<li><div class="idea-body">${buyList(i.body, about)}</div>${i.mine ? `<button class="link del-idea" data-id="${i.id}">Remove</button>` : ''}</li>`).join('')}</ul>` : ''
   }
 
   render(`${header()}
@@ -233,9 +263,11 @@ async function home() {
         ${match ? `
           <div class="big-name">${esc(match.name)}</div>
           <p class="eyebrow">Their wishlist</p>
-          ${them?.wishlist ? `<div class="wish">${rich(them.wishlist)}</div>` : `<p class="muted">${esc(match.name)} hasn't added a wishlist yet.</p>`}
+          ${them?.wishlist ? `<div class="wish">${buyList(them.wishlist, match.to)}</div>` : `<p class="muted">${esc(match.name)} hasn't added a wishlist yet.</p>`}
           <p class="eyebrow" style="margin-top:14px">Ideas from the group</p>
           ${ideaList(match.to) || `<p class="muted small">No ideas yet. The group can add them below.</p>`}
+          ${them ? goneList(them) + boughtNote(them) : ''}
+          <p class="error" id="matcherr"></p>
           ${isOpen() ? '' : '<p class="note">Take a screenshot of this. Your match only opens on this phone.</p>'}
         ` : `<p class="muted">${esc(matchErr)}</p>`}
       </section>` : isOpen() ? `
@@ -261,9 +293,10 @@ async function home() {
       }).join('')}</select>
       ${pick !== me.memberId ? `
         <p class="eyebrow">${esc(picked.name)}'s wishlist</p>
-        ${picked.wishlist ? `<div class="wish">${rich(picked.wishlist)}</div>` : `<p class="muted small">${esc(picked.name)} hasn't added a wishlist yet.</p>`}` : ''}
+        ${picked.wishlist ? `<div class="wish">${buyList(picked.wishlist, pick)}</div>` : `<p class="muted small">${esc(picked.name)} hasn't added a wishlist yet.</p>`}` : ''}
       <p class="eyebrow">${pick === me.memberId ? 'Ideas you suggested for yourself' : `Ideas for ${esc(picked.name)}`}</p>
       ${ideaList(pick) || `<p class="muted small">No ideas yet.</p>`}
+      ${pick !== me.memberId ? `${goneList(picked)}${boughtNote(picked)}<p class="error" id="buyerr"></p>` : ''}
       <textarea id="ideatext" class="short" placeholder="${pick === me.memberId ? 'e.g. I could use new running gloves' : 'e.g. Has been eyeing a cast iron pan'}"></textarea>
       <p class="muted small">One idea per line. Each line becomes its own item.</p>
       <button id="addidea" class="secondary">Add idea${pick === me.memberId ? ' for me' : ` for ${esc(picked.name)}`}</button>
@@ -328,6 +361,38 @@ async function home() {
   }
   $app.querySelectorAll('.del-idea').forEach((b) => b.onclick = async () => {
     try { await L.api.deleteIdea(code, me.memberId, me.token, b.dataset.id); await home() } catch (err) { ideaErr.textContent = err.message }
+  })
+  // Redraw with fresh marks, keeping anything half-typed.
+  const redraw = async (errText = '') => {
+    const wlDraft = wl.value, ideaDraft = ideaText.value
+    await home()
+    const wl2 = $app.querySelector('#wl'), idea2 = $app.querySelector('#ideatext')
+    if (wl2) wl2.value = wlDraft
+    if (idea2) idea2.value = ideaDraft
+    if (errText) $app.querySelectorAll('#buyerr, #matcherr').forEach((p) => { p.textContent = errText })
+  }
+  $app.querySelectorAll('.buy').forEach((b) => b.onclick = async () => {
+    const { about, item } = b.dataset, k = itemKey(about, item), u = loadUndo()
+    b.disabled = true
+    // saved first, so a mark that lands while the reply is lost can still be undone
+    u[k] ||= L.newToken(); saveUndo(u)
+    let err = ''
+    try { await L.api.markBought(code, me.memberId, me.token, about, item, u[k]) } catch (e) {
+      const taken = e.message === 'already bought'
+      if (taken) { delete u[k]; saveUndo(u) }
+      err = taken ? 'Someone else just marked that one as bought.' : e.message
+    }
+    await redraw(err)
+  })
+  $app.querySelectorAll('.unbuy').forEach((b) => b.onclick = async () => {
+    const { about, item } = b.dataset, k = itemKey(about, item), u = loadUndo()
+    b.disabled = true
+    let err = ''
+    try { await L.api.unmarkBought(code, me.memberId, me.token, about, u[k]); delete u[k]; saveUndo(u) } catch (e) {
+      err = e.message
+      if (err === 'not marked by you') { delete u[k]; saveUndo(u); err = 'Only the person who marked that can undo it.' }
+    }
+    await redraw(err)
   })
   const draw = $app.querySelector('#draw')
   if (draw) draw.onclick = () => confirmInline('#drawbox', 'The draw is final and can\'t be redone from the app. Ready?', 'Yes, draw names', doDraw)

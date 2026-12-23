@@ -73,3 +73,12 @@ select { width: 100%; font: 1rem var(--sans); color: var(--ink); background: #ff
 .items li { display: list-item; padding: 2px 0; border: 0; }
 a { color: var(--pine); text-decoration: underline; text-underline-offset: 2px; }
 textarea.short { min-height: 72px; }
+.buys { list-style: none; margin: 0; padding: 0; }
+.buys li, .ideas .buys li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 0; border: 0; }
+.buys .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.buys .done .what { color: var(--muted); text-decoration: line-through; }
+.buy { flex: none; width: auto; min-height: 44px; padding: 6px 12px; font-size: 0.8rem; background: transparent; color: var(--pine); border: 1px solid var(--line); }
+.buy:hover { background: #efe6d6; }
+.taken { flex: none; min-height: 44px; display: inline-flex; align-items: center; gap: 8px; font-size: 0.8rem; font-weight: 600; color: var(--pine); }
+.taken .link { font-size: 0.8rem; min-height: 44px; }
+.eyebrow.gap { margin-top: 14px; }
